@@ -1,0 +1,37 @@
+
+name: Sync GitHub to GitLab
+
+on:
+  push:
+    branches:
+      - '**'
+    tags:
+      - '**'
+
+  workflow_dispatch:
+
+jobs:
+  sync:
+    name: Synchronize repositories
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Configure GitLab remote
+        run: |
+          git remote add gitlab \
+            https://oauth2:${{ secrets.GITLAB_TOKEN }}@gitlab.com/algadelivery2/ems-algadelivery-courier-management.git
+
+      - name: Synchronize branches
+        run: |
+          git push --prune gitlab \
+            '+refs/heads/*:refs/heads/*'
+
+      - name: Synchronize tags
+        run: |
+          git push --prune gitlab \
+            '+refs/tags/*:refs/tags/*'
