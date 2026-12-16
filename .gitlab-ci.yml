@@ -1,9 +1,11 @@
 image: gradle:8.8-jdk21-alpine
 
 stages:
+  - prepare_version
   - test
   - build
-  - image_build_and_push
+  - build_and_push
+  - semantic_release
 
 variables:
   DOCKER_HOST: tcp://docker:2376
@@ -14,11 +16,33 @@ variables:
   DOCKER_ORGANIZATION: cristianpuhl
   DOCKER_REPOSITORY_NAME: courier-management
 
+.rules-standard: &rules-standard
+  - if: $CI_COMMIT_BRANCH =~ /^(main|develop)$/ && $CI_PIPELINE_SOURCE == "push"
+    when: always
+
+prepare_version:
+  image: cristianpuhl/devops-semantic-release:v1.0.0
+  stage: prepare_version
+  rules: *rules-standard
+  script:
+    - echo "Preparando a versão do projeto..."
+    - semantic-release --dry-run --no-ci
+    - |
+      if [ ! -e .VERSION ]; then
+        echo "canary" > .VERSION
+      else
+        echo "Arquivo .VERSION já existe."
+      fi
+
+    - echo "Declarando variaveis de ambiente..."
+    - echo "NEXT_VERSION=$(cat .VERSION)" >> build.env
+  artifacts:
+    reports:
+      dotenv: build.env
+
 test_project:
   stage: test
-  rules:
-    - if: $CI_COMMIT_BRANCH =~ /^(main|develop)$/ && $CI_PIPELINE_SOURCE == "push"
-      when: always
+  rules: *rules-standard
   script:
     - gradle test --info --stacktrace
   artifacts:
@@ -34,9 +58,7 @@ test_project:
 test_migration:
   stage: test
   image: alpine:latest
-  rules:
-    - if: $CI_COMMIT_BRANCH =~ /^(main|develop)$/ && $CI_PIPELINE_SOURCE == "push"
-      when: always
+  rules: *rules-standard
   services:
     - name: postgres:17.5
       alias: database
@@ -62,22 +84,18 @@ test_migration:
 
 build_project:
   stage: build
-  rules:
-    - if: $CI_COMMIT_BRANCH =~ /^(main|develop)$/ && $CI_PIPELINE_SOURCE == "push"
-      when: always
+  rules: *rules-standard
   script:
-    - gradle clean bootJar --info --stacktrace
+    - gradle clean bootJar --info --stacktrace -Pversion=${NEXT_VERSION:-canary}
   artifacts:
     paths:
       - build/libs/*.jar
     expire_in: 30 minutes
 
-docker_build_and_push:
-  stage: image_build_and_push
+build_and_push:
+  stage: build_and_push
   image: docker:28-cli
-  rules:
-    - if: $CI_COMMIT_BRANCH =~ /^(main|develop)$/ && $CI_PIPELINE_SOURCE == "push"
-      when: always
+  rules: *rules-standard
   services:
     - name: docker:28-dind
   before_script:
@@ -87,7 +105,15 @@ docker_build_and_push:
     - docker --version
   script:
     - echo "Construindo a imagem Docker..."
-    - docker build -t $DOCKER_ORGANIZATION/$DOCKER_REPOSITORY_NAME:latest .
+    - docker build -t $DOCKER_ORGANIZATION/$DOCKER_REPOSITORY_NAME:${NEXT_VERSION:-canary} .
     - echo "Enviando a imagem Docker para o Docker Hub..."
-    - docker push $DOCKER_ORGANIZATION/$DOCKER_REPOSITORY_NAME:latest
+    - docker push $DOCKER_ORGANIZATION/$DOCKER_REPOSITORY_NAME:${NEXT_VERSION:-canary}
     - echo "Imagem Docker enviada com sucesso!"
+
+semantic_release:
+  image: cristianpuhl/devops-semantic-release:v1.0.0
+  stage: semantic_release
+  rules: *rules-standard
+  script:
+    - echo "Executando o Semantic Release..."
+    - semantic-release --no-ci

@@ -6,7 +6,8 @@ plugins {
 }
 
 group = 'com.algaworks.algadelivery'
-version = '0.0.1-SNAPSHOT'
+def resolvedVersion = findProperty('version')
+version = (resolvedVersion && resolvedVersion != 'unspecified') ? resolvedVersion : 'canary'
 description = 'Courier-Management'
 
 java {
@@ -68,5 +69,6 @@ tasks.named('test') {
 }
 
 bootJar {
-    archiveFileName = 'courier-management.jar'
+    archiveBaseName = 'courier-management'
+    archiveVersion = "${version}"
 }
