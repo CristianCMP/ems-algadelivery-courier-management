@@ -1,5 +1,5 @@
 
-name: Sync GitHub to GitLab
+name: Sync GitHub to GitLab - Courier Management
 
 on:
   push:
