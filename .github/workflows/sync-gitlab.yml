@@ -21,17 +21,41 @@ jobs:
         with:
           fetch-depth: 0
 
+      - name: Configure Git
+        run: |
+          git config user.name "GitHub Actions"
+          git config user.email "github-actions[bot]@users.noreply.github.com"
+
       - name: Configure GitLab remote
         run: |
           git remote add gitlab \
             https://oauth2:${{ secrets.GITLAB_TOKEN }}@gitlab.com/algadelivery2/ems-algadelivery-courier-management.git
 
-      - name: Synchronize branches
+      - name: Fetch branches
         run: |
-          git push --prune gitlab \
-            '+refs/heads/*:refs/heads/*'
+          git fetch origin
+          git fetch gitlab
+
+      - name: Rebase and synchronize branches
+        shell: bash
+        run: |
+          while IFS= read -r branch; do
+            [ "$branch" = "HEAD" ] && continue
+
+            echo "Synchronizing branch: $branch"
+
+            git switch --force-create "$branch" "origin/$branch"
+
+            if git show-ref --verify --quiet "refs/remotes/gitlab/$branch"; then
+              echo "Rebasing $branch onto gitlab/$branch"
+              git rebase "gitlab/$branch"
+            fi
+
+            echo "Pushing $branch to GitLab"
+            git push gitlab "HEAD:refs/heads/$branch"
+
+          done < <(git for-each-ref --format='%(refname:strip=3)' refs/remotes/origin)
 
       - name: Synchronize tags
         run: |
-          git push --prune gitlab \
-            '+refs/tags/*:refs/tags/*'
+          git push gitlab 'refs/tags/*:refs/tags/*'
